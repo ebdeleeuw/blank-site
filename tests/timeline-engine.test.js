@@ -65,12 +65,7 @@ test("large delta preserves ordered unique milestone prompts", () => {
     ...engine.advanceVisibleTime(20 * 60 * 1000),
   ];
 
-  assert.deepEqual(getPromptTexts(allEvents), [
-    "are you sure you still want to be here?",
-    "nothing has happend yet",
-    "you could leave if you wanted",
-    "or stay. hope you're having fun.",
-  ]);
+  assert.deepEqual(getPromptTexts(allEvents), ["or stay. hope you're having fun."]);
 });
 
 test("crossing reveal and 11:00 in one advance emits reveal before first prompt", () => {
@@ -91,11 +86,19 @@ test("milestones are not re-fired after first emission", () => {
 
   engine.advanceVisibleTime(REGULAR_REVEAL_MS);
   const firstPass = engine.advanceVisibleTime(5 * 60 * 1000);
-  assert.deepEqual(getPromptTexts(firstPass), [
-    "are you sure you still want to be here?",
-    "nothing has happend yet",
-  ]);
+  assert.deepEqual(getPromptTexts(firstPass), ["nothing has happend yet"]);
 
   const secondPass = engine.advanceVisibleTime(10 * 1000);
   assert.deepEqual(getPromptTexts(secondPass), []);
+});
+
+test("large jumps emit a bounded number of time-update events", () => {
+  const engine = createEngine(false);
+  engine.advanceVisibleTime(REGULAR_REVEAL_MS);
+
+  const largeJumpEvents = engine.advanceVisibleTime(20 * 60 * 1000);
+  const timeUpdates = largeJumpEvents.filter((event) => event.type === "time-update");
+
+  assert.equal(timeUpdates.length, 1);
+  assert.equal(timeUpdates[0].wastedSeconds, 30 * 60);
 });

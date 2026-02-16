@@ -1,11 +1,8 @@
-const DEFAULT_MAX_STEP_MS = 1000;
-
 export function createTimelineEngine({
   fastMode,
   timerRevealMs,
   baseTimerSeconds,
   promptEvents,
-  maxStepMs = DEFAULT_MAX_STEP_MS,
 }) {
   let visibleElapsedMs = 0;
   let timerElapsedVisibleMs = 0;
@@ -13,7 +10,9 @@ export function createTimelineEngine({
   let wastedSeconds = baseTimerSeconds;
   let nextPromptEventIndex = 0;
 
-  function emitDuePromptEvents(events) {
+  function emitLatestDuePromptEvent(events) {
+    let latestPrompt = null;
+
     while (
       nextPromptEventIndex < promptEvents.length &&
       wastedSeconds >= promptEvents[nextPromptEventIndex].atSeconds
@@ -21,14 +20,18 @@ export function createTimelineEngine({
       const event = promptEvents[nextPromptEventIndex];
 
       if (!event.fastOnly || fastMode) {
-        events.push({
-          type: "prompt",
-          text: event.text,
-          atSeconds: event.atSeconds,
-        });
+        latestPrompt = event;
       }
 
       nextPromptEventIndex += 1;
+    }
+
+    if (latestPrompt !== null) {
+      events.push({
+        type: "prompt",
+        text: latestPrompt.text,
+        atSeconds: latestPrompt.atSeconds,
+      });
     }
   }
 
@@ -47,21 +50,21 @@ export function createTimelineEngine({
       wastedSeconds,
     });
 
-    emitDuePromptEvents(events);
+    emitLatestDuePromptEvent(events);
   }
 
-  function applyTimerStep(stepMs, events) {
-    timerElapsedVisibleMs += stepMs;
+  function applyTimerStep(elapsedMs, events) {
+    timerElapsedVisibleMs += elapsedMs;
     const nextWastedSeconds =
       baseTimerSeconds + Math.floor(timerElapsedVisibleMs / 1000);
 
-    while (wastedSeconds < nextWastedSeconds) {
-      wastedSeconds += 1;
+    if (nextWastedSeconds > wastedSeconds) {
+      wastedSeconds = nextWastedSeconds;
       events.push({
         type: "time-update",
         wastedSeconds,
       });
-      emitDuePromptEvents(events);
+      emitLatestDuePromptEvent(events);
     }
   }
 
@@ -73,34 +76,24 @@ export function createTimelineEngine({
     }
 
     let remainingMs = deltaMs;
-    while (remainingMs > 0) {
-      let stepMs = Math.min(remainingMs, maxStepMs);
-      remainingMs -= stepMs;
+    if (!timerStarted) {
+      const msUntilReveal = timerRevealMs - visibleElapsedMs;
 
-      while (stepMs > 0) {
-        if (!timerStarted) {
-          const msUntilReveal = timerRevealMs - visibleElapsedMs;
-
-          if (msUntilReveal <= 0) {
-            startTimer(events);
-            continue;
-          }
-
-          if (stepMs < msUntilReveal) {
-            visibleElapsedMs += stepMs;
-            stepMs = 0;
-            continue;
-          }
-
-          visibleElapsedMs += msUntilReveal;
-          stepMs -= msUntilReveal;
-          startTimer(events);
-          continue;
-        }
-
-        applyTimerStep(stepMs, events);
-        stepMs = 0;
+      if (msUntilReveal > remainingMs) {
+        visibleElapsedMs += remainingMs;
+        return events;
       }
+
+      if (msUntilReveal > 0) {
+        visibleElapsedMs += msUntilReveal;
+        remainingMs -= msUntilReveal;
+      }
+
+      startTimer(events);
+    }
+
+    if (timerStarted && remainingMs > 0) {
+      applyTimerStep(remainingMs, events);
     }
 
     return events;
