@@ -1,3 +1,5 @@
+import { createTimelineEngine } from "./timeline-engine.js";
+
 const FAST_MODE = new URLSearchParams(window.location.search).get("fast") === "1";
 const TIMER_REVEAL_MS = FAST_MODE ? 10 * 1000 : 10 * 60 * 1000;
 const BASE_TIMER_SECONDS = 10 * 60;
@@ -15,17 +17,19 @@ const wastedTime = document.getElementById("wasted-time");
 const promptLine = document.getElementById("prompt-line");
 const promptText = document.getElementById("prompt-text");
 
+const timelineEngine = createTimelineEngine({
+  fastMode: FAST_MODE,
+  timerRevealMs: TIMER_REVEAL_MS,
+  baseTimerSeconds: BASE_TIMER_SECONDS,
+  promptEvents: PROMPT_EVENTS,
+});
+
 let rafId = null;
 let isPageVisible = document.visibilityState === "visible";
 let lastTickTimestamp = null;
-let visibleElapsedMs = 0;
-let timerElapsedVisibleMs = 0;
-let timerStarted = false;
-let typingTimeoutId = null;
 let promptLineRevealed = false;
-let nextPromptEventIndex = 0;
 let activeTypingToken = 0;
-let wastedSeconds = BASE_TIMER_SECONDS;
+let typingTimeoutId = null;
 
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -38,21 +42,6 @@ function formatDurationFromSeconds(totalSeconds) {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
 
-function applyDuePromptEvents() {
-  while (
-    nextPromptEventIndex < PROMPT_EVENTS.length &&
-    wastedSeconds >= PROMPT_EVENTS[nextPromptEventIndex].atSeconds
-  ) {
-    const event = PROMPT_EVENTS[nextPromptEventIndex];
-
-    if (!event.fastOnly || FAST_MODE) {
-      showPromptMessage(event.text);
-    }
-
-    nextPromptEventIndex += 1;
-  }
-}
-
 function revealElement(element) {
   element.hidden = false;
   requestAnimationFrame(() => {
@@ -60,33 +49,14 @@ function revealElement(element) {
   });
 }
 
-function startTimerReveal() {
-  if (timerStarted) {
-    return;
-  }
-
-  timerStarted = true;
-  timerElapsedVisibleMs = 0;
-  wastedSeconds = BASE_TIMER_SECONDS;
+function showTimerLine(wastedSeconds) {
   wastedTime.textContent = formatDurationFromSeconds(wastedSeconds);
   revealElement(wastedLine);
   wastedLine.classList.add("pulse");
-  nextPromptEventIndex = 0;
-
-  applyDuePromptEvents();
 }
 
-function syncWastedClockFromElapsed() {
-  const nextWastedSeconds =
-    BASE_TIMER_SECONDS + Math.floor(timerElapsedVisibleMs / 1000);
-
-  if (nextWastedSeconds === wastedSeconds) {
-    return;
-  }
-
-  wastedSeconds = nextWastedSeconds;
+function showTimerValue(wastedSeconds) {
   wastedTime.textContent = formatDurationFromSeconds(wastedSeconds);
-  applyDuePromptEvents();
 }
 
 function stopPromptTyping() {
@@ -125,6 +95,24 @@ function showPromptMessage(text) {
   typePrompt(text, activeTypingToken);
 }
 
+function processTimelineEvents(events) {
+  for (const event of events) {
+    if (event.type === "timer-reveal") {
+      showTimerLine(event.wastedSeconds);
+      continue;
+    }
+
+    if (event.type === "time-update") {
+      showTimerValue(event.wastedSeconds);
+      continue;
+    }
+
+    if (event.type === "prompt") {
+      showPromptMessage(event.text);
+    }
+  }
+}
+
 function tick(timestamp) {
   if (lastTickTimestamp === null) {
     lastTickTimestamp = timestamp;
@@ -136,16 +124,8 @@ function tick(timestamp) {
   lastTickTimestamp = timestamp;
 
   if (isPageVisible) {
-    visibleElapsedMs += deltaMs;
-
-    if (!timerStarted && visibleElapsedMs >= TIMER_REVEAL_MS) {
-      startTimerReveal();
-    }
-
-    if (timerStarted) {
-      timerElapsedVisibleMs += deltaMs;
-      syncWastedClockFromElapsed();
-    }
+    const events = timelineEngine.advanceVisibleTime(deltaMs);
+    processTimelineEvents(events);
   }
 
   rafId = window.requestAnimationFrame(tick);
