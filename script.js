@@ -7,7 +7,7 @@ const TYPE_SPEED_MS = 45;
 const PROMPT_EVENTS = [
   { atSeconds: 10 * 60, text: "oh you're impatient", fastOnly: true },
   { atSeconds: 11 * 60, text: "are you sure you still want to be here?" },
-  { atSeconds: 15 * 60, text: "nothing has happend yet" },
+  { atSeconds: 15 * 60, text: "nothing has happened yet" },
   { atSeconds: 22 * 60, text: "you could leave if you wanted" },
   { atSeconds: 30 * 60, text: "or stay. hope you're having fun." },
 ];
